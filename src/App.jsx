@@ -1,0 +1,401 @@
+import { useState, useEffect, useRef } from 'react'
+import {
+  LayoutGrid, Package, ArrowLeftRight, Undo2, Wrench, Settings,
+  LogOut, Bell, Menu, RotateCcw, Shield, History, GraduationCap,
+  CheckCircle2, Clock, AlertTriangle, X, ArrowRight, Check
+} from 'lucide-react'
+import { useStore } from './store.js'
+import { cx, Btn, Badge, ToastContainer } from './components/ui.jsx'
+
+// Auth Pages
+import Login from './pages/auth/Login.jsx'
+
+// Laboran Pages
+import Dashboard from './pages/laboran/Dashboard.jsx'
+import Katalog from './pages/laboran/Katalog.jsx'
+import Peminjaman from './pages/laboran/Peminjaman.jsx'
+import Pengembalian from './pages/laboran/Pengembalian.jsx'
+import Laporan from './pages/laboran/Laporan.jsx'
+import Pengaturan from './pages/laboran/Pengaturan.jsx'
+
+// Mahasiswa Pages
+import MhsBeranda from './pages/mahasiswa/MhsBeranda.jsx'
+import MhsKatalog from './pages/mahasiswa/MhsKatalog.jsx'
+import MhsPeminjaman from './pages/mahasiswa/MhsPeminjaman.jsx'
+import MhsRiwayatKendala from './pages/mahasiswa/MhsRiwayatKendala.jsx'
+
+const laboranNav = [
+  ['dashboard', 'Dashboard', LayoutGrid],
+  ['katalog', 'Katalog Alat', Package],
+  ['peminjaman', 'Peminjaman', ArrowLeftRight],
+  ['pengembalian', 'Pengembalian', Undo2],
+  ['laporan', 'Laporan Kerusakan', Wrench],
+  ['pengaturan', 'Pengaturan', Settings]
+]
+
+const mahasiswaNav = [
+  ['m-beranda', 'Beranda', LayoutGrid],
+  ['m-katalog', 'Katalog Alat', Package],
+  ['m-peminjaman', 'Peminjaman Saya', ArrowLeftRight],
+  ['m-riwayat', 'Riwayat & Kendala', History]
+]
+
+const pages = {
+  // Laboran
+  dashboard: Dashboard,
+  katalog: Katalog,
+  peminjaman: Peminjaman,
+  pengembalian: Pengembalian,
+  laporan: Laporan,
+  pengaturan: Pengaturan,
+  // Mahasiswa
+  'm-beranda': MhsBeranda,
+  'm-katalog': MhsKatalog,
+  'm-peminjaman': MhsPeminjaman,
+  'm-riwayat': MhsRiwayatKendala
+}
+
+export default function App() {
+  const store = useStore()
+  const auth = store.s.auth
+  const isMhs = auth?.role === 'mahasiswa'
+  const defaultPage = auth ? (isMhs ? 'm-beranda' : 'dashboard') : 'login'
+
+  const [page, setPage] = useState(() => location.hash.slice(1) || defaultPage)
+  const [open, setOpen] = useState(false)
+  const [showNotifs, setShowNotifs] = useState(false)
+  const notifRef = useRef(null)
+
+  // Listen to hash changes and enforce role-based access
+  useEffect(() => {
+    const handleHash = () => {
+      const p = location.hash.slice(1)
+      if (!auth) {
+        setPage('login')
+        return
+      }
+
+      if (!p) {
+        setPage(isMhs ? 'm-beranda' : 'dashboard')
+        return
+      }
+
+      // Route guard: Prevent Mahasiswa from accessing Laboran pages & vice versa
+      if (isMhs && !p.startsWith('m-')) {
+        location.hash = 'm-beranda'
+        setPage('m-beranda')
+        return
+      }
+      if (!isMhs && p.startsWith('m-')) {
+        location.hash = 'dashboard'
+        setPage('dashboard')
+        return
+      }
+
+      setPage(p)
+    }
+
+    handleHash()
+    addEventListener('hashchange', handleHash)
+    return () => removeEventListener('hashchange', handleHash)
+  }, [auth, isMhs])
+
+  // Close notification popover on outside click
+  useEffect(() => {
+    const handleClickOutside = (e) => {
+      if (notifRef.current && !notifRef.current.contains(e.target)) {
+        setShowNotifs(false)
+      }
+    }
+    document.addEventListener('mousedown', handleClickOutside)
+    return () => document.removeEventListener('mousedown', handleClickOutside)
+  }, [])
+
+  const go = (p) => {
+    location.hash = p
+    setPage(p)
+    setOpen(false)
+    setShowNotifs(false)
+  }
+
+  // Handle Logout (Single Entry back to Login)
+  const handleLogout = () => {
+    if (confirm('Keluar dari sesi akun Anda dan kembali ke Halaman Login?')) {
+      store.logout()
+      if (store.toast) store.toast('Sesi akun Anda telah keluar.', 'info', 'Logout Berhasil')
+      go('login')
+    }
+  }
+
+  // If not authenticated or on 'login' page, render Login view standalone
+  if (!auth || page === 'login') {
+    return (
+      <>
+        <ToastContainer toasts={store.toasts} onDismiss={store.dismissToast} />
+        <Login
+          store={store}
+          onSuccess={(loggedRole) => {
+            if (loggedRole === 'mahasiswa') {
+              go('m-beranda')
+            } else {
+              go('dashboard')
+            }
+          }}
+        />
+      </>
+    )
+  }
+
+  const Page = pages[page] || (isMhs ? MhsBeranda : Dashboard)
+  const navList = isMhs ? mahasiswaNav : laboranNav
+  const student = auth?.name
+    ? { name: auth.name, nim: auth.nim || store.s.student?.nim || '220102045', avatar: store.s.student?.avatar || 'AF' }
+    : (store.s.student || { name: 'Ahmad Fauzi', nim: '220102045', avatar: 'AF' })
+
+  // Filtered notifications for current role
+  const notifications = (store.s.notifications || []).filter(n =>
+    isMhs ? n.target === 'mahasiswa' : n.target === 'laboran'
+  )
+  const unreadCount = notifications.filter(n => !n.read).length
+
+  return (
+    <div className="min-h-screen lg:flex bg-canvas">
+      <ToastContainer toasts={store.toasts} onDismiss={store.dismissToast} />
+      {/* SIDEBAR NAVIGATION
+          ─ Mobile:  fixed fullscreen overlay (slide-in dari kiri)
+          ─ Desktop: sticky top-0, h-screen, overflow-y-auto agar menu
+            panjang bisa di-scroll mandiri tanpa ikut konten utama       */}
+      <aside
+        className={cx(
+          'fixed inset-y-0 left-0 z-40 w-[290px] bg-side border-r border-line/60 flex flex-col transition-transform duration-200',
+          'lg:sticky lg:top-0 lg:h-screen lg:translate-x-0 lg:z-auto lg:shrink-0',
+          open ? 'translate-x-0' : '-translate-x-full'
+        )}
+      >
+        {/* Inner wrapper — scrollable hanya di dalam sidebar */}
+        <div className="flex flex-col justify-between h-full overflow-y-auto overscroll-contain p-6">
+          <div>
+            {/* Logo & Brand Header */}
+            <div className="flex items-center gap-3 mb-6">
+              <div className="grid place-items-center w-11 h-11 rounded-2xl bg-plum-800 text-white text-2xl font-black shadow-md">
+                L
+              </div>
+              <div>
+                <span className="text-2xl font-black text-plum-900 tracking-tight">LabEquip</span>
+                <p className="text-[10px] font-bold uppercase tracking-widest text-plum-400">Lab Management MVP</p>
+              </div>
+            </div>
+
+            {/* MENU ITEMS (Strictly matching logged in role) */}
+            <nav className="flex flex-col gap-1.5">
+              <p className="px-3 mb-1.5 text-[11px] font-bold uppercase tracking-wider text-plum-400">
+                {isMhs ? 'Menu Mahasiswa' : 'Menu Laboran'}
+              </p>
+              {navList.map(([k, label, Icon]) => {
+                const active = page === k
+                return (
+                  <button
+                    key={k}
+                    onClick={() => go(k)}
+                    className={cx(
+                      'flex items-center gap-3.5 rounded-2xl px-4 py-3 text-sm text-left transition-all duration-150 font-semibold cursor-pointer select-none active:scale-[0.98]',
+                      active
+                        ? 'bg-plum-800 text-white shadow-soft font-bold hover:bg-plum-900 hover:text-white'
+                        : 'text-plum-800 hover:bg-white/80 hover:text-plum-900'
+                    )}
+                  >
+                    <Icon size={18} className={active ? 'text-white' : 'text-plum-400'} />
+                    <span>{label}</span>
+                  </button>
+                )
+              })}
+            </nav>
+          </div>
+
+          {/* FOOTER ACTIONS — tempelkan ke bawah dalam scroll-container */}
+          <div className="border-t border-line/60 pt-5 space-y-2 mt-auto">
+            <button
+              onClick={() => {
+                if (confirm('Reset semua data demo ke kondisi awal?')) {
+                  store.reset()
+                  if (store.toast) store.toast('Data demo telah dikembalikan ke kondisi awal.', 'ok', 'Reset Berhasil')
+                  go('login')
+                }
+              }}
+              className="w-full flex items-center gap-3 px-4 py-2 text-xs font-bold text-plum-600 hover:text-plum-900 hover:bg-white/60 rounded-xl transition cursor-pointer"
+            >
+              <RotateCcw size={15} /> Reset Data Demo
+            </button>
+            <button
+              onClick={handleLogout}
+              className="w-full flex items-center gap-3 px-4 py-2.5 text-xs font-bold text-rose-600 hover:bg-rose-50 rounded-xl transition cursor-pointer"
+            >
+              <LogOut size={15} /> Keluar (Logout)
+            </button>
+          </div>
+        </div>
+      </aside>
+
+      {/* MOBILE BACKDROP OVERLAY */}
+      {open && (
+        <div
+          className="fixed inset-0 z-30 bg-plum-900/50 backdrop-blur-xs lg:hidden"
+          onClick={() => setOpen(false)}
+        />
+      )}
+
+      {/* MAIN VIEW AREA
+          ─ flex-1 + min-w-0 mencegah overflow horizontal
+          ─ overflow-y-auto membuat konten utama scroll mandiri
+          ─ h-screen pada desktop agar batas tinggi jelas          */}
+      <main className="flex-1 min-w-0 overflow-y-auto lg:h-screen p-4 sm:p-6 lg:p-8 lg:pl-10">
+        {/* TOP BAR / HEADER */}
+        <div className="flex items-center justify-between gap-3 mb-6 relative">
+          <div className="flex items-center gap-3">
+            <button
+              className="lg:hidden p-2.5 rounded-2xl bg-white border border-line/70 text-plum-800 shadow-soft cursor-pointer hover:bg-input transition-colors duration-150"
+              onClick={() => setOpen(true)}
+              aria-label="Menu"
+            >
+              <Menu size={20} />
+            </button>
+            <div className="hidden lg:flex items-center gap-2 text-xs font-semibold text-plum-500">
+              <span>Sistem Manajemen Laboratorium</span>
+              <span>•</span>
+              <span className="font-bold text-plum-900">
+                {isMhs ? 'Portal Mahasiswa' : 'Panel Kendali Laboran'}
+              </span>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-3 ml-auto relative" ref={notifRef}>
+            {/* ACTIVE USER PROFILE CHIP (Beside Notification) */}
+            <div className="flex items-center gap-2.5 bg-white border border-line/70 pl-1.5 pr-3.5 py-1 rounded-2xl shadow-soft hover:border-plum-400/50 transition-all duration-150 select-none">
+              <div className="relative w-8 h-8 rounded-xl bg-plum-800 text-white grid place-items-center font-bold text-xs shrink-0 shadow-xs">
+                {isMhs ? (student.avatar || 'AF') : 'K2'}
+                <span className="absolute -right-0.5 -bottom-0.5 w-2.5 h-2.5 rounded-full bg-emerald-500 border-2 border-white" />
+              </div>
+              <div className="min-w-0 text-left hidden sm:block">
+                <p className="font-extrabold text-xs text-plum-900 truncate leading-tight max-w-[130px] lg:max-w-[180px]">
+                  {isMhs ? student.name : 'Kelompok 2'}
+                </p>
+                <p className="text-[10px] font-semibold text-plum-500 truncate leading-tight mt-0.5">
+                  {isMhs ? `NIM ${student.nim} • Mhs` : 'Laboran Teknik Elektro'}
+                </p>
+              </div>
+            </div>
+
+            {/* Notification Bell Button */}
+            <button
+              onClick={() => setShowNotifs(!showNotifs)}
+              className={cx(
+                'relative grid place-items-center w-10 h-10 rounded-2xl border transition-all duration-150 cursor-pointer shadow-soft active:scale-[0.98]',
+                showNotifs
+                  ? 'bg-plum-800 text-white border-plum-800'
+                  : 'bg-white border-line/70 text-plum-800 hover:text-plum-950 hover:border-plum-400/60'
+              )}
+              aria-label="Notifikasi"
+            >
+              <Bell size={18} />
+              {unreadCount > 0 && (
+                <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-rose-500 text-white text-[10px] font-bold grid place-items-center border-2 border-white shadow-xs">
+                  {unreadCount}
+                </span>
+              )}
+            </button>
+
+            {/* INTERACTIVE NOTIFICATIONS POPOVER */}
+            {showNotifs && (
+              <div className="absolute right-0 top-12 z-50 w-80 sm:w-96 bg-white rounded-2xl border border-line/80 shadow-2xl p-4 animate-in fade-in zoom-in-95 duration-150">
+                <div className="flex items-center justify-between pb-3 mb-3 border-b border-line/60">
+                  <div className="flex items-center gap-2">
+                    <span className="font-extrabold text-sm text-plum-900">Notifikasi</span>
+                    {unreadCount > 0 && (
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-200">
+                        {unreadCount} Baru
+                      </span>
+                    )}
+                  </div>
+                  {unreadCount > 0 && (
+                    <button
+                      onClick={() => store.markAllNotificationsRead()}
+                      className="text-[11px] font-bold text-plum-600 hover:text-plum-900 hover:underline cursor-pointer"
+                    >
+                      Tandai Sudah Dibaca
+                    </button>
+                  )}
+                </div>
+
+                <div className="max-h-80 overflow-y-auto space-y-2.5 pr-1">
+                  {notifications.length === 0 ? (
+                    <div className="text-center py-8 text-xs text-plum-400">
+                      Tidak ada notifikasi saat ini.
+                    </div>
+                  ) : (
+                    notifications.map(n => (
+                      <div
+                        key={n.id}
+                        onClick={() => {
+                          store.markNotificationRead(n.id)
+                          if (n.link) go(n.link)
+                        }}
+                        className={cx(
+                          'p-3 rounded-xl border transition text-left cursor-pointer flex items-start gap-3 relative',
+                          n.read
+                            ? 'bg-canvas/50 border-line/50 hover:bg-canvas'
+                            : 'bg-plum-50/40 border-plum-200 hover:bg-plum-50/80'
+                        )}
+                      >
+                        <div className="mt-0.5 shrink-0">
+                          {n.type === 'approved' ? (
+                            <div className="w-6 h-6 rounded-full bg-emerald-100 text-emerald-700 grid place-items-center">
+                              <CheckCircle2 size={14} />
+                            </div>
+                          ) : n.type === 'reminder' ? (
+                            <div className="w-6 h-6 rounded-full bg-amber-100 text-amber-700 grid place-items-center">
+                              <Clock size={14} />
+                            </div>
+                          ) : (
+                            <div className="w-6 h-6 rounded-full bg-sky-100 text-sky-700 grid place-items-center">
+                              <Wrench size={14} />
+                            </div>
+                          )}
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <p className="font-bold text-xs text-plum-900 leading-tight">
+                            {n.title}
+                          </p>
+                          <p className="text-[11px] text-plum-600/90 mt-1 leading-snug">
+                            {n.message}
+                          </p>
+                          <p className="text-[10px] text-plum-400 font-medium mt-1.5">
+                            {n.time}
+                          </p>
+                        </div>
+                        {!n.read && (
+                          <span className="w-2 h-2 rounded-full bg-rose-500 shrink-0 mt-1" />
+                        )}
+                      </div>
+                    ))
+                  )}
+                </div>
+
+                <div className="pt-3 mt-3 border-t border-line/50 text-center">
+                  <button
+                    onClick={() => go('m-peminjaman')}
+                    className="text-xs font-bold text-plum-600 hover:text-plum-900 inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    Buka Peminjaman Saya <ArrowRight size={13} />
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* ACTIVE PAGE CONTENT */}
+        <Page store={store} go={go} />
+      </main>
+    </div>
+  )
+}

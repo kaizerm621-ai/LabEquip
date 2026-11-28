@@ -1,0 +1,88 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* ══════════════════════════════════════════════════════════
+   BASE TYPOGRAPHY — Inter, font scale, rendering
+   ══════════════════════════════════════════════════════════ */
+@layer base {
+  :root {
+    font-synthesis: none;
+    text-rendering: optimizeLegibility;
+  }
+
+  html {
+    /* Pastikan skala akar 16px di semua browser */
+    font-size: 16px;
+  }
+
+  body {
+    @apply bg-canvas font-sans text-plum-900 antialiased;
+    /* Inter rendering optimal */
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    font-feature-settings: "cv02","cv03","cv04","cv11";
+  }
+
+  /* ── Angka tabular: semua elemen yang menampilkan angka data ── */
+  /* Terapkan via kelas Tailwind 'tabular-nums' di komponen,
+     tapi pastikan juga numeric di elemen data kunci secara global */
+  [data-numeric],
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+    font-feature-settings: "tnum";
+  }
+
+  /* ── Hierarki heading global ── */
+  /* h1 dipakai di Login dan heading halaman utama: 26px/800 */
+  h1 { @apply text-h1 font-extrabold tracking-tight; }
+  /* h2 dipakai di judul section / modal / drawer: 18px/700 */
+  h2 { @apply text-h2 font-bold tracking-tight; }
+  /* h3 dipakai di judul kartu / sub-section: 15px/600 */
+  h3 { @apply text-h3 font-semibold; }
+
+  /* ── Input & textarea: pastikan font-family ikut Inter ── */
+  input, textarea, select, button {
+    font-family: inherit;
+  }
+}
+
+/* ══════════════════════════════════════════════════════════
+   UTILITY CLASSES
+   ══════════════════════════════════════════════════════════ */
+.shadow-soft {
+  box-shadow: 0 1px 2px rgba(34, 24, 36, 0.06), 0 4px 12px rgba(34, 24, 36, 0.04);
+}
+
+/* Metric numbers — kartu statistik beranda */
+.metric {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum";
+  -webkit-font-smoothing: antialiased;
+}
+
+/* ══════════════════════════════════════════════════════════
+   MICRO-INTERACTIONS
+   ══════════════════════════════════════════════════════════ */
+@keyframes micro-shake {
+  0%, 100% { transform: translateX(0); }
+  20%, 60%  { transform: translateX(-3px); }
+  40%, 80%  { transform: translateX(3px); }
+}
+
+.animate-shake {
+  animation: micro-shake 180ms ease-in-out;
+}
+
+/* ══════════════════════════════════════════════════════════
+   ACCESSIBILITY — reduced motion
+   ══════════════════════════════════════════════════════════ */
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+    transform: none !important;
+  }
+}

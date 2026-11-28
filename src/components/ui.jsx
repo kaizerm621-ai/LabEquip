@@ -1,0 +1,355 @@
+import {useState} from 'react'
+import {
+  X,Search,ChevronRight,Package,CheckCircle2,AlertTriangle,
+  AlertCircle,Info,Boxes,RotateCcw
+} from 'lucide-react'
+
+export const cx=(...a)=>a.filter(Boolean).join(' ')
+
+export const Card=({className,children,...p})=>(
+  <div {...p} className={cx('bg-panel border border-line/70 rounded-card shadow-soft transition-all duration-180 ease-out',className)}>{children}</div>
+)
+
+const tone={
+  ok:'bg-emerald-100 text-emerald-950 border-emerald-300 font-bold',
+  warn:'bg-amber-100 text-amber-950 border-amber-300 font-bold',
+  bad:'bg-rose-100 text-rose-950 border-rose-300 font-bold',
+  mute:'bg-stone-100 text-stone-800 border-stone-300 font-bold',
+  info:'bg-sky-100 text-sky-950 border-sky-300 font-bold'
+}
+
+export const Badge=({t='mute',className,children})=>(
+  /* min 11px / 600 sesuai label-xs */
+  <span className={cx('inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold leading-[1.3] tracking-wide transition-colors duration-150',tone[t]||tone.mute,className)}>
+    {children}
+  </span>
+)
+
+export const Btn=({v='dark',className,...p})=>(
+  <button
+    {...p}
+    className={cx(
+      'inline-flex items-center justify-center gap-2 rounded-full px-5 py-2.5 text-xs font-bold transition-all duration-150 ease-out cursor-pointer active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-plum-600 focus-visible:ring-offset-1 disabled:opacity-50 disabled:pointer-events-none disabled:cursor-not-allowed select-none',
+      v==='dark'&&'bg-plum-800 text-white hover:bg-plum-900 hover:text-white shadow-sm',
+      v==='ok'&&'bg-emerald-100 text-emerald-950 border border-emerald-300 hover:bg-emerald-200 hover:text-emerald-950',
+      v==='ghost'&&'bg-white text-plum-800 border border-line/80 hover:bg-panel hover:text-plum-900 hover:border-plum-400/60',
+      v==='bad'&&'bg-rose-100 text-rose-950 border border-rose-300 hover:bg-rose-200 hover:text-rose-950',
+      v==='subtle'&&'bg-plum-300/20 text-plum-900 hover:bg-plum-300/35 hover:text-plum-900',
+      className
+    )}
+  />
+)
+
+export const SearchBox=({value,onChange,ph='Cari...'})=> (
+  <label className="flex items-center gap-2 rounded-full bg-input px-4 h-10 w-full max-w-sm border border-transparent focus-within:border-plum-400 focus-within:bg-white transition-all duration-150">
+    <Search size={16} className="text-plum-400 shrink-0"/>
+    <input
+      value={value}
+      onChange={e=>onChange(e.target.value)}
+      placeholder={ph}
+      className="bg-transparent outline-none text-sm w-full placeholder:text-plum-400 text-plum-900 font-medium"
+    />
+    {value&&(
+      <button
+        type="button"
+        onClick={()=>onChange('')}
+        className="p-1 rounded-full hover:bg-panel text-plum-400 hover:text-plum-800 cursor-pointer transition-colors duration-120"
+        title="Hapus pencarian"
+      >
+        <X size={13}/>
+      </button>
+    )}
+  </label>
+)
+
+export const Tabs=({items,value,onChange})=>(
+  <div className="flex gap-2 flex-wrap items-center">
+    {items.map(([k,l])=>(
+      <button
+        key={k}
+        type="button"
+        onClick={()=>onChange(k)}
+        className={cx(
+          'rounded-full px-4 py-2 text-xs font-bold transition-all duration-150 ease-out cursor-pointer active:scale-[0.98] select-none',
+          value===k
+            ?'bg-plum-800 text-white shadow-sm hover:bg-plum-900 hover:text-white border border-transparent'
+            :'bg-white text-plum-800 border border-line/80 hover:bg-panel hover:text-plum-900 hover:border-plum-400/60'
+        )}
+      >
+        {l}
+      </button>
+    ))}
+  </div>
+)
+
+export const PageHead=({title,sub,action})=>(
+  <div className="flex flex-wrap items-start justify-between gap-4 mb-6">
+    <div>
+      {/* 26–28px / 800 — sesuai skala h1 tailwind */}
+      <h1 className="text-[1.625rem] font-extrabold text-plum-900 tracking-tight leading-[1.25]">{title}</h1>
+      {sub&&<p className="text-[0.875rem] font-medium text-plum-500 mt-1 max-w-2xl leading-[1.5]">{sub}</p>}
+    </div>
+    {action&&<div className="flex items-center gap-2">{action}</div>}
+  </div>
+)
+
+export const Pager=({text})=>(
+  <div className="flex items-center justify-between pt-4 text-xs text-plum-500 font-medium">
+    <span>{text}</span>
+    <div className="flex gap-1 items-center">
+      {[1,2,3].map(n=>(
+        <span key={n} className={cx('grid place-items-center w-8 h-8 rounded-full font-bold transition-all duration-150',n===1?'bg-plum-700 text-white':'bg-white border border-line hover:border-plum-400')}>
+          {n}
+        </span>
+      ))}
+      <ChevronRight size={16} className="self-center ml-1 text-plum-400"/>
+    </div>
+  </div>
+)
+
+export function Modal({title,onClose,children,maxWidth='max-w-md'}){
+  return(
+    <div className="fixed inset-0 z-50 grid place-items-center bg-plum-950/60 backdrop-blur-xs p-4 overflow-y-auto transition-opacity duration-180" onClick={onClose}>
+      <div
+        role="dialog"
+        aria-modal="true"
+        onClick={e=>e.stopPropagation()}
+        className={cx('w-full bg-canvas rounded-card p-6 shadow-2xl border border-line/80 my-8 transition-all duration-180 ease-out transform',maxWidth)}
+      >
+        <div className="flex justify-between items-center mb-5 pb-3 border-b border-line/60">
+          {/* h3 judul modal: 15px/700 */}
+          <h3 className="text-[0.9375rem] font-bold text-plum-900 leading-[1.4]">{title}</h3>
+          <button onClick={onClose} aria-label="Tutup" className="p-1.5 rounded-full text-plum-400 hover:text-plum-900 hover:bg-input transition-colors duration-150 cursor-pointer">
+            <X size={18}/>
+          </button>
+        </div>
+        {children}
+      </div>
+    </div>
+  )
+}
+
+export function Drawer({isOpen,onClose,title,subtitle,badge,footer,children}){
+  if(!isOpen) return null
+  return(
+    <div
+      className="fixed inset-0 z-50 flex justify-end bg-black/40 backdrop-blur-[2px] transition-opacity duration-200"
+      onClick={onClose}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        onClick={e=>e.stopPropagation()}
+        className="w-full max-w-lg h-screen h-dvh bg-canvas shadow-2xl flex flex-col border-l border-line transition-transform duration-200 ease-out"
+      >
+        <div className="shrink-0 flex items-start justify-between gap-4 px-6 py-5 border-b border-line/70 bg-white">
+          <div className="min-w-0 flex-1">
+            <h2 className="text-[1.0625rem] font-bold text-plum-900 leading-[1.35] break-words">
+              {title}
+            </h2>
+            {(subtitle||badge)&&(
+              <div className="flex flex-wrap items-center gap-2 mt-1.5">
+                {subtitle&&(
+                  <p className="text-xs font-semibold text-plum-500 leading-[1.35] tabular-nums">
+                    {subtitle}
+                  </p>
+                )}
+                {badge}
+              </div>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Tutup Drawer"
+            className="shrink-0 w-9 h-9 grid place-items-center rounded-full text-plum-500 hover:text-plum-900 hover:bg-panel border border-transparent hover:border-line/70 transition-colors duration-150 cursor-pointer active:scale-[0.96]"
+          >
+            <X size={18}/>
+          </button>
+        </div>
+        <div className="flex-1 min-h-0 overflow-y-auto p-6 space-y-5">
+          {children}
+        </div>
+        {footer&&(
+          <div className="shrink-0 px-6 py-4 border-t border-line/70 bg-white">
+            {footer}
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
+
+export function SafeImage({src,alt='',className=''}){
+  const [err,setErr]=useState(false)
+  if(err||!src){
+    return(
+      <div className={cx('flex items-center justify-center bg-panel text-plum-400/50 select-none',className)}>
+        <Package size={28} className="opacity-40"/>
+      </div>
+    )
+  }
+  return(
+    <img
+      src={src}
+      alt={alt}
+      onError={()=>setErr(true)}
+      className={cx('object-cover transition-transform duration-200 ease-out',className)}
+      loading="lazy"
+    />
+  )
+}
+
+export const Field=({label,helper,error,className='',...p})=>(
+  <label className={cx('block mb-3.5 text-xs font-bold text-plum-700',className)}>
+    <div className="flex justify-between items-center mb-1">
+      <span>{label}</span>
+      {helper&&!error&&<span className="text-[11px] font-normal text-plum-400">{helper}</span>}
+    </div>
+    <input
+      {...p}
+      className={cx(
+        'w-full rounded-xl border bg-white px-3.5 py-2 text-sm font-medium outline-none transition-all duration-150 text-plum-900 placeholder:text-plum-400',
+        error ? 'border-rose-500 bg-rose-50/40 focus:border-rose-600 animate-shake' : 'border-line focus:border-plum-600 focus:ring-1 focus:ring-plum-600'
+      )}
+    />
+    {error&&<span className="text-[11px] font-semibold text-rose-600 mt-1 block animate-shake">{error}</span>}
+  </label>
+)
+
+export function EmptyState({
+  icon:Icon=Boxes,
+  title="Tidak ada data ditemukan",
+  desc="Coba gunakan kata kunci pencarian lain atau kembalikan filter.",
+  onReset,
+  resetText="Reset Filter"
+}){
+  return(
+    <div className="text-center py-16 px-4 bg-white rounded-card border border-line/70">
+      <div className="w-14 h-14 mx-auto rounded-2xl bg-panel grid place-items-center text-plum-400 mb-3 border border-line/40 transition-transform duration-150 hover:scale-105">
+        <Icon size={28}/>
+      </div>
+      <p className="font-extrabold text-plum-900 text-base">{title}</p>
+      <p className="text-xs text-plum-500 mt-1 max-w-sm mx-auto">{desc}</p>
+      {onReset&&(
+        <Btn v="ghost" className="mt-4" onClick={onReset}>
+          <RotateCcw size={13}/> {resetText}
+        </Btn>
+      )}
+    </div>
+  )
+}
+
+// DEADLINE & COUNTDOWN HELPER
+export function parseDateString(str){
+  if(!str) return null
+  if(/^\d{4}-\d{2}-\d{2}/.test(str)) return new Date(str.slice(0,10))
+  const months={jan:0,feb:1,mar:2,apr:3,mei:4,may:4,jun:5,jul:6,agu:7,aug:7,sep:8,okt:9,oct:9,nov:10,des:11,dec:11}
+  const match = str.match(/(\d{1,2})\s+([A-Za-z]{3,4})\s+(\d{4})/)
+  if(match){
+    const d=parseInt(match[1],10)
+    const m=months[match[2].toLowerCase().slice(0,3)]
+    const y=parseInt(match[3],10)
+    if(m!==undefined) return new Date(y, m, d)
+  }
+  return null
+}
+
+export function getDeadlineInfo(dueDateStr, finePerDay=5000){
+  const target = parseDateString(dueDateStr)
+  if(!target) return { text: dueDateStr || 'Sesuai SOP', shortText: 'SOP', tone: 'info', days: 0, isOverdue: false, fineEstimate: 0 }
+  
+  // Reference date: Nov 28, 2026
+  const now = new Date(2026, 10, 28)
+  const targetMidnight = new Date(target.getFullYear(), target.getMonth(), target.getDate())
+  const diffTime = targetMidnight - now
+  const diffDays = Math.round(diffTime / (1000 * 60 * 60 * 24))
+
+  if(diffDays < 0){
+    const daysLate = Math.abs(diffDays)
+    const fine = daysLate * finePerDay
+    return {
+      text: `Terlambat ${daysLate} Hari (Denda Rp ${fine.toLocaleString('id-ID')})`,
+      shortText: `+${daysLate} Hari (Rp ${fine.toLocaleString('id-ID')})`,
+      tone: 'bad',
+      days: diffDays,
+      isOverdue: true,
+      fineEstimate: fine
+    }
+  } else if(diffDays === 0){
+    return {
+      text: 'Jatuh Tempo Hari Ini (17:00 WIB)',
+      shortText: 'Hari Ini',
+      tone: 'warn',
+      days: 0,
+      isOverdue: false,
+      fineEstimate: 0
+    }
+  } else if(diffDays <= 2){
+    return {
+      text: `Sisa ${diffDays} Hari`,
+      shortText: `${diffDays} Hari Lagi`,
+      tone: 'warn',
+      days: diffDays,
+      isOverdue: false,
+      fineEstimate: 0
+    }
+  } else {
+    return {
+      text: `Sisa ${diffDays} Hari`,
+      shortText: `${diffDays} Hari Lagi`,
+      tone: 'ok',
+      days: diffDays,
+      isOverdue: false,
+      fineEstimate: 0
+    }
+  }
+}
+
+export function DeadlineBadge({dueDate,finePerDay=5000,className=''}){
+  const info=getDeadlineInfo(dueDate,finePerDay)
+  return(
+    <Badge t={info.tone} className={className}>
+      {info.text}
+    </Badge>
+  )
+}
+
+// TOAST NOTIFICATION CONTAINER
+export function ToastContainer({toasts=[],onDismiss}){
+  if(!toasts || toasts.length===0) return null
+  return(
+    <div className="fixed top-5 right-5 z-[9999] flex flex-col gap-2.5 max-w-sm w-full pointer-events-none px-3 sm:px-0">
+      {toasts.map(t=>(
+        <div
+          key={t.id}
+          className={cx(
+            'pointer-events-auto p-4 rounded-2xl shadow-xl border flex items-start gap-3 transition-all duration-180 ease-out bg-white/95 backdrop-blur-md',
+            t.type==='ok'&&'border-emerald-300 text-emerald-950',
+            t.type==='bad'&&'border-rose-300 text-rose-950',
+            t.type==='warn'&&'border-amber-300 text-amber-950',
+            t.type==='info'&&'border-sky-300 text-sky-950'
+          )}
+        >
+          <div className="shrink-0 mt-0.5">
+            {t.type==='ok'&&<CheckCircle2 size={18} className="text-emerald-700"/>}
+            {t.type==='bad'&&<AlertCircle size={18} className="text-rose-700"/>}
+            {t.type==='warn'&&<AlertTriangle size={18} className="text-amber-700"/>}
+            {t.type==='info'&&<Info size={18} className="text-sky-700"/>}
+          </div>
+          <div className="flex-1 min-w-0">
+            {t.title&&<p className="font-extrabold text-xs mb-0.5">{t.title}</p>}
+            <p className="text-xs font-medium leading-relaxed opacity-95">{t.message}</p>
+          </div>
+          <button
+            onClick={()=>onDismiss(t.id)}
+            className="p-1 rounded-full hover:bg-black/5 opacity-60 hover:opacity-100 transition-opacity duration-120 cursor-pointer"
+            aria-label="Tutup"
+          >
+            <X size={14}/>
+          </button>
+        </div>
+      ))}
+    </div>
+  )
+}

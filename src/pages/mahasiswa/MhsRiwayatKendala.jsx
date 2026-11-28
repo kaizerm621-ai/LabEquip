@@ -1,0 +1,393 @@
+import {useState} from 'react'
+import {
+  Wrench,AlertTriangle,CheckCircle,ShieldAlert,Plus,FileText,
+  History,DollarSign,ArrowRight,CheckCircle2,Layers,AlertCircle
+} from 'lucide-react'
+import {Card,Badge,Btn,SearchBox,Tabs,PageHead,Pager,Modal,Field,EmptyState} from '../../components/ui.jsx'
+import Table,{Td,Who} from '../../components/Table.jsx'
+
+const tabs=[
+  ['returns','Riwayat Pengembalian & Denda'],
+  ['reports','Laporan Kendala Saya']
+]
+
+const toneMap={
+  Selesai:'ok',
+  Terlambat:'bad',
+  Menunggu:'warn',
+  Proses:'warn',
+  Perbaikan:'info'
+}
+
+const severityTone={
+  Ringan:'ok',
+  Sedang:'warn',
+  Berat:'bad'
+}
+
+export default function MhsRiwayatKendala({store:{s,up,addNotification,toast},go}){
+  const [activeTab,setActiveTab]=useState('returns')
+  const [q,setQ]=useState('')
+  const [reportModal,setReportModal]=useState(false)
+  const [formErrors,setFormErrors]=useState({})
+
+  const student=s.auth?.name
+    ? {name:s.auth.name,nim:s.auth.nim||s.student?.nim||'220102045',prodi:s.auth.prodi||s.student?.prodi||'S1 Teknik Elektro / PTI'}
+    : (s.student||{name:'Ahmad Fauzi',nim:'220102045',prodi:'S1 Teknik Elektro / PTI'})
+
+  // Filter returns for student
+  const myReturns=(s.returns||[]).filter(r=>
+    r.who?.toLowerCase().includes(student.name.toLowerCase())||
+    r.meta?.includes(student.nim)||
+    r.who===student.name
+  )
+
+  // Filter reports for student
+  const myReports=(s.reports||[]).filter(r=>
+    r.who?.toLowerCase().includes(student.name.toLowerCase())||
+    r.meta?.includes(student.nim)||
+    r.who===student.name
+  )
+
+  // Report form state
+  const [form,setForm]=useState({
+    toolCode:s.assets?.[0]?.code||'ELK-ESP-015',
+    issueType:'Kerusakan Komponen / Retak Fisik',
+    severity:'Sedang',
+    description:''
+  })
+
+  // Summary statistics
+  const totalFine=myReturns.reduce((sum,r)=>sum+(Number(r.fine)||0),0)
+  const completedReturns=myReturns.filter(r=>r.st==='Selesai').length
+  const activeReports=myReports.filter(r=>r.st!=='Selesai').length
+
+  const handleCreateReport=()=>{
+    const errors={}
+    if(!form.description.trim()){
+      errors.description='Mohon isi uraian kronologi dan detail kendala yang dialami.'
+    }
+
+    if(Object.keys(errors).length>0){
+      setFormErrors(errors)
+      if(toast) toast('Periksa kembali rincian deskripsi kendala.', 'bad', 'Validasi Gagal')
+      return
+    }
+
+    setFormErrors({})
+    const selectedAsset=(s.assets||[]).find(a=>a.code===form.toolCode)||{name:'Peralatan Lab',code:form.toolCode}
+    const newReportId=`#LKP-2026-${String(14+(s.reports||[]).length).padStart(3,'0')}`
+
+    const newReport={
+      id:newReportId,
+      who:student.name,
+      meta:`NIM: ${student.nim} • Mahasiswa`,
+      tool:selectedAsset.name,
+      code:selectedAsset.code,
+      issue:`[${form.issueType}] ${form.description.trim()}`,
+      severity:form.severity,
+      date:new Date().toLocaleDateString('id-ID'),
+      decision:'Menunggu verifikasi Asisten Laboratorium',
+      st:'Proses',
+      progress:'Laporan diterima • Menunggu inspeksi fisik loket'
+    }
+
+    // Save to store
+    up('reports',prevReports=>[newReport,...(prevReports||[])])
+
+    // Add notification
+    if(addNotification){
+      addNotification({
+        target:'mahasiswa',
+        who:student.name,
+        title:`Laporan Kendala ${newReportId} Terkirim`,
+        message:`Laporan kendala untuk ${selectedAsset.name} telah masuk ke sistem Laboran untuk ditindaklanjuti.`,
+        type:'report',
+        link:'m-riwayat'
+      })
+    }
+
+    if(toast) toast(`Laporan kendala ${newReportId} berhasil dikirim ke antrean Laboran.`, 'ok', 'Laporan Terkirim')
+
+    setReportModal(false)
+    setForm({
+      toolCode:s.assets?.[0]?.code||'ELK-ESP-015',
+      issueType:'Kerusakan Komponen / Retak Fisik',
+      severity:'Sedang',
+      description:''
+    })
+    setActiveTab('reports')
+  }
+
+  // Filtered lists
+  const filteredReturns=myReturns.filter(r=>
+    (r.tool+r.code+r.id+(r.cond||'')+(r.due||'')+(r.back||'')).toLowerCase().includes(q.toLowerCase())
+  )
+
+  const filteredReports=myReports.filter(r=>
+    (r.tool+r.code+r.id+(r.issue||'')+(r.progress||'')+(r.decision||'')).toLowerCase().includes(q.toLowerCase())
+  )
+
+  return(
+    <div className="space-y-6">
+      <PageHead
+        title="RIWAYAT & LAPORAN KENDALA"
+        sub="Lihat arsip pengembalian alat tuntas, transparansi denda keterlambatan/kerusakan, dan sampaikan kendala teknis saat kegiatan praktikum ke Laboran."
+        action={
+          <Btn onClick={()=>setReportModal(true)}>
+            <Wrench size={15}/> Laporkan Kendala Alat
+          </Btn>
+        }
+      />
+
+      {/* Summary Statistics Cards */}
+      <div className="grid sm:grid-cols-3 gap-5">
+        <Card className="p-5 bg-white border border-line/70 flex items-center gap-4">
+          <div className="w-12 h-12 rounded-2xl bg-emerald-50 text-emerald-800 border border-emerald-200 grid place-items-center shrink-0">
+            <CheckCircle size={24}/>
+          </div>
+          <div>
+            <p className="text-[11px] font-bold text-plum-500 uppercase tracking-wider">Pengembalian Tuntas</p>
+            <p className="text-2xl font-black text-plum-900 mt-0.5">{completedReturns} Transaksi</p>
+            <p className="text-[11px] text-plum-500">Lolos verifikasi kondisi fisik lab</p>
+          </div>
+        </Card>
+
+        <Card className="p-5 bg-white border border-line/70 flex items-center gap-4">
+          <div className="w-12 h-12 rounded-2xl bg-rose-50 text-rose-700 border border-rose-200 grid place-items-center shrink-0">
+            <DollarSign size={24}/>
+          </div>
+          <div>
+            <p className="text-[11px] font-bold text-plum-500 uppercase tracking-wider">Total Denda Tercatat</p>
+            <p className="text-2xl font-black text-plum-900 mt-0.5">
+              Rp {totalFine.toLocaleString('id-ID')}
+            </p>
+            <p className="text-[11px] text-plum-500">
+              {totalFine>0?'Kompensasi perlu diselesaikan di loket':'Bebas dari segala denda'}
+            </p>
+          </div>
+        </Card>
+
+        <Card className="p-5 bg-white border border-line/70 flex items-center gap-4">
+          <div className="w-12 h-12 rounded-2xl bg-amber-50 text-amber-800 border border-amber-200 grid place-items-center shrink-0">
+            <AlertTriangle size={24}/>
+          </div>
+          <div>
+            <p className="text-[11px] font-bold text-plum-500 uppercase tracking-wider">Laporan Kendala Saya</p>
+            <p className="text-2xl font-black text-plum-900 mt-0.5">{myReports.length} Laporan</p>
+            <p className="text-[11px] text-plum-500">{activeReports} Kasus dalam penanganan teknisi</p>
+          </div>
+        </Card>
+      </div>
+
+      {/* Tabs and Search */}
+      <div className="flex flex-col lg:flex-row gap-4 items-stretch lg:items-center justify-between bg-white p-4 rounded-card border border-line/70">
+        <SearchBox
+          value={q}
+          onChange={setQ}
+          ph={activeTab==='returns'?'Cari alat, ID retur, kondisi pemeriksaan...':'Cari laporan kendala, status penanganan...'}
+        />
+        <Tabs
+          value={activeTab}
+          onChange={setActiveTab}
+          items={[
+            ['returns',`Riwayat Pengembalian (${myReturns.length})`],
+            ['reports',`Laporan Kendala (${myReports.length})`]
+          ]}
+        />
+      </div>
+
+      {/* SECTION 1: RIWAYAT PENGEMBALIAN */}
+      {activeTab==='returns'&&(
+        <div className="space-y-4">
+          <Table heads={['ID RETUR','PERALATAN & KODE','TENGGAT VS KEMBALI','PEMERIKSAAN FISIK & QC','DENDA','STATUS']}>
+            {filteredReturns.map(ret=>(
+              <tr key={ret.id} className="hover:bg-canvas/50 transition">
+                <Td className="font-mono text-xs font-bold text-plum-800">
+                  {ret.id}
+                </Td>
+                <Td>
+                  <p className="font-bold text-plum-900">{ret.tool}</p>
+                  <p className="text-xs font-mono text-plum-500">{ret.code} • {ret.qty}</p>
+                </Td>
+                <Td className="text-xs text-plum-700">
+                  <p className="text-plum-500">{ret.due}</p>
+                  <p className="font-semibold text-plum-900">{ret.back}</p>
+                </Td>
+                <Td className="text-xs">
+                  <span className="font-medium text-plum-800">{ret.cond}</span>
+                </Td>
+                <Td>
+                  {Number(ret.fine)>0?(
+                    <span className="font-mono text-xs font-bold text-rose-700 bg-rose-50 px-2.5 py-1 rounded-full border border-rose-200">
+                      Rp {Number(ret.fine).toLocaleString('id-ID')}
+                    </span>
+                  ):(
+                    <span className="text-xs font-semibold text-emerald-800">Rp 0 (Tepat Waktu)</span>
+                  )}
+                </Td>
+                <Td>
+                  <Badge t={toneMap[ret.st]||'mute'}>
+                    {ret.st==='Terlambat'?'Terlambat / Denda':ret.st}
+                  </Badge>
+                </Td>
+              </tr>
+            ))}
+          </Table>
+
+          {filteredReturns.length===0&&(
+            <EmptyState
+              title="Belum ada riwayat pengembalian"
+              desc="Tidak ditemukan arsip pengembalian dengan kata kunci yang Anda cari."
+              onReset={()=>setQ('')}
+              resetText="Bersihkan Pencarian"
+            />
+          )}
+
+          <Pager text={`Menampilkan 1–${filteredReturns.length} dari ${myReturns.length} pengembalian`}/>
+        </div>
+      )}
+
+      {/* SECTION 2: LAPORAN KENDALA SAYA */}
+      {activeTab==='reports'&&(
+        <div className="space-y-4">
+          <Table heads={['ID LAPORAN','PERALATAN','DESKRIPSI KENDALA','TINGKAT URGENSI','TANGGAL','PROGRES & KEPUTUSAN LAB']}>
+            {filteredReports.map(rep=>(
+              <tr key={rep.id} className="hover:bg-canvas/50 transition">
+                <Td className="font-mono text-xs font-bold text-plum-800">
+                  {rep.id}
+                </Td>
+                <Td>
+                  <p className="font-bold text-plum-900">{rep.tool}</p>
+                  <p className="text-xs font-mono text-plum-500">{rep.code}</p>
+                </Td>
+                <Td className="max-w-xs">
+                  <p className="text-xs font-medium text-plum-900 leading-snug">{rep.issue}</p>
+                </Td>
+                <Td>
+                  <Badge t={severityTone[rep.severity]||'warn'}>
+                    {rep.severity||'Sedang'}
+                  </Badge>
+                </Td>
+                <Td className="text-xs text-plum-700 font-medium">
+                  {rep.date}
+                </Td>
+                <Td>
+                  <Badge t={toneMap[rep.st]||'warn'}>{rep.progress}</Badge>
+                  <p className="text-[11px] text-plum-600 font-semibold mt-1">
+                    {rep.decision}
+                  </p>
+                </Td>
+              </tr>
+            ))}
+          </Table>
+
+          {filteredReports.length===0&&(
+            <EmptyState
+              title="Tidak ada laporan kendala yang ditemukan"
+              desc="Jika terjadi kendala alat praktikum di lab, Anda dapat membuat laporan baru dengan mengklik tombol di atas."
+              onReset={()=>setQ('')}
+              resetText="Bersihkan Pencarian"
+            />
+          )}
+
+          <Pager text={`Menampilkan 1–${filteredReports.length} dari ${myReports.length} laporan kendala`}/>
+        </div>
+      )}
+
+      {/* FOCUSED MODAL: Form Laporkan Kendala */}
+      {reportModal&&(
+        <Modal
+          title="Laporkan Kendala atau Kerusakan Alat"
+          onClose={()=>setReportModal(false)}
+          maxWidth="max-w-lg"
+        >
+          <div className="space-y-4">
+            <p className="text-xs text-plum-600 leading-relaxed font-medium">
+              Laporkan jika ada alat yang retak, mati daya, atau aksesori rusak selama praktikum agar Asisten Laboran dapat segera memvalidasi dan memproses tindak lanjut.
+            </p>
+
+            {/* Tool Selection */}
+            <label className="block text-xs font-bold text-plum-700">
+              Peralatan Laboratorium <span className="text-rose-500">*</span>
+              <select
+                value={form.toolCode}
+                onChange={e=>setForm({...form,toolCode:e.target.value})}
+                className="mt-1 w-full rounded-xl border border-line bg-white px-3.5 py-2.5 text-sm font-medium outline-none text-plum-900 focus:border-plum-600 transition"
+              >
+                {(s.assets||[]).map(a=>(
+                  <option key={a.code} value={a.code}>
+                    {a.name} ({a.code})
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            {/* Issue Type & Severity */}
+            <div className="grid sm:grid-cols-2 gap-3">
+              <label className="block text-xs font-bold text-plum-700">
+                Kategori Kendala
+                <select
+                  value={form.issueType}
+                  onChange={e=>setForm({...form,issueType:e.target.value})}
+                  className="mt-1 w-full rounded-xl border border-line bg-white px-3.5 py-2.5 text-sm font-medium outline-none text-plum-900 focus:border-plum-600 transition"
+                >
+                  <option>Kerusakan Komponen / Retak Fisik</option>
+                  <option>Alat Tidak Berfungsi / Mati Daya</option>
+                  <option>Aksesori Kurang / Hilang</option>
+                  <option>Kalibrasi / Nilai Ukur Tidak Akurat</option>
+                  <option>Kendala Firmware / Konektivitas</option>
+                  <option>Lainnya</option>
+                </select>
+              </label>
+
+              <label className="block text-xs font-bold text-plum-700">
+                Tingkat Urgensi / Kerusakan
+                <select
+                  value={form.severity}
+                  onChange={e=>setForm({...form,severity:e.target.value})}
+                  className="mt-1 w-full rounded-xl border border-line bg-white px-3.5 py-2.5 text-sm font-medium outline-none text-plum-900 focus:border-plum-600 transition"
+                >
+                  <option value="Ringan">Ringan (Fungsi normal, cacat kosmetik)</option>
+                  <option value="Sedang">Sedang (Sebagian fitur tidak berfungsi)</option>
+                  <option value="Berat">Berat (Mati total / tidak dapat digunakan)</option>
+                </select>
+              </label>
+            </div>
+
+            {/* Description Textarea with inline error */}
+            <label className="block text-xs font-bold text-plum-700">
+              Kronologi Kejadian & Uraian Kerusakan <span className="text-rose-500">*</span>
+              <textarea
+                rows="3"
+                value={form.description}
+                onChange={e=>{
+                  setForm({...form,description:e.target.value})
+                  if(formErrors.description) setFormErrors({...formErrors,description:''})
+                }}
+                placeholder="Contoh: Saat pengujian praktikum, sensor DHT22 mengalami retak soket terminal dan tidak terbaca di serial monitor..."
+                className={`mt-1 w-full rounded-xl border p-3 text-sm font-medium outline-none transition-all duration-150 placeholder:text-plum-400 ${formErrors.description?'border-rose-500 bg-rose-50/40 focus:border-rose-600 animate-shake':'border-line bg-white focus:border-plum-600 text-plum-900'}`}
+              />
+              {formErrors.description&&(
+                <p className="text-[11px] font-semibold text-rose-600 mt-1 animate-shake">{formErrors.description}</p>
+              )}
+            </label>
+
+            <div className="p-3 rounded-xl bg-canvas border border-line/60 text-[11px] text-plum-700">
+              Laporan Anda akan otomatis tercatat ke antrean dashboard Laboran pada halaman <b>Laporan Kerusakan & Kehilangan</b>.
+            </div>
+
+            <div className="flex gap-3 pt-2">
+              <Btn v="ghost" className="flex-1" onClick={()=>setReportModal(false)}>
+                Batal
+              </Btn>
+              <Btn className="flex-1" onClick={handleCreateReport}>
+                Kirim Laporan
+              </Btn>
+            </div>
+          </div>
+        </Modal>
+      )}
+    </div>
+  )
+}

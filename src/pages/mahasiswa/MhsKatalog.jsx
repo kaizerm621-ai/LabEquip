@@ -1,0 +1,571 @@
+import {useState} from 'react'
+import {
+  MapPin,CheckCircle,AlertTriangle,ArrowRight,Shield,
+  Layers,Send,Check,Boxes,Filter,AlertCircle,Info,Calendar
+} from 'lucide-react'
+import {Card,Badge,Btn,SearchBox,Tabs,PageHead,Pager,Modal,Drawer,SafeImage,Field,EmptyState} from '../../components/ui.jsx'
+
+const cats=['Semua','Alat Ukur','Mikrokontroler','Jaringan','Komputer & Proyektor']
+const availabilityFilters=[
+  ['all','Semua Ketersediaan'],
+  ['available','Tersedia Saja'],
+  ['limited','Stok Terbatas'],
+  ['unavailable','Dipinjam / Servis']
+]
+
+const toneMap={Tersedia:'ok',Terbatas:'warn',Dipinjam:'bad',Perbaikan:'mute'}
+
+export default function MhsKatalog({store:{s,up,addNotification,toast},go}){
+  const [q,setQ]=useState('')
+  const [cat,setCat]=useState('Semua')
+  const [availFilter,setAvailFilter]=useState('all')
+  const [activeAsset,setActiveAsset]=useState(null) // Non-modal side drawer
+  const [borrowModal,setBorrowModal]=useState(false) // Focused modal
+  const [formErrors,setFormErrors]=useState({})
+
+  const student=s.auth?.name
+    ? {name:s.auth.name,nim:s.auth.nim||s.student?.nim||'220102045',prodi:s.auth.prodi||s.student?.prodi||'S1 Teknik Elektro / PTI'}
+    : (s.student||{name:'Ahmad Fauzi',nim:'220102045',prodi:'S1 Teknik Elektro / PTI'})
+
+  // Calculate student fine obligation from returns
+  const myReturns=(s.returns||[]).filter(r=>
+    r.who?.toLowerCase().includes(student.name.toLowerCase())||
+    r.meta?.includes(student.nim)||
+    r.who===student.name
+  )
+  const totalFine=myReturns.reduce((sum,r)=>sum+(Number(r.fine)||0),0)
+
+  // Default dates
+  const todayStr=new Date().toISOString().split('T')[0]
+  const defaultReturn=new Date(Date.now()+5*24*60*60*1000).toISOString().split('T')[0]
+
+  const [form,setForm]=useState({
+    startDate:todayStr,
+    endDate:defaultReturn,
+    qty:1,
+    purposeCategory:'Praktikum Terjadwal Modul',
+    purpose:'',
+    course:'Praktikum Sistem Tertanam',
+    notes:''
+  })
+
+  // Filter assets
+  const list=(s.assets||[]).filter(a=>{
+    const matchCat=cat==='Semua'||a.cat===cat
+    const matchQuery=(a.name+a.code+a.cat+a.loc+(a.spec||'')).toLowerCase().includes(q.toLowerCase())
+
+    let matchAvail=true
+    if(availFilter==='available') matchAvail=a.st==='Tersedia'&&a.stock>0
+    else if(availFilter==='limited') matchAvail=a.st==='Terbatas'
+    else if(availFilter==='unavailable') matchAvail=a.st==='Dipinjam'||a.st==='Perbaikan'||a.stock===0
+
+    return matchCat && matchQuery && matchAvail
+  })
+
+  const openDrawer=(asset)=>{
+    setActiveAsset(asset)
+    setFormErrors({})
+    setForm(prev=>({
+      ...prev,
+      qty:1,
+      purpose:'',
+      notes:''
+    }))
+  }
+
+  const openBorrowModal=()=>{
+    setFormErrors({})
+    setBorrowModal(true)
+  }
+
+  const submitLoan=()=>{
+    if(!activeAsset) return
+    const errors={}
+
+    const qtyNum=parseInt(form.qty,10)||0
+    if(qtyNum<=0){
+      errors.qty='Jumlah unit peminjaman minimal 1 unit.'
+    }else if(qtyNum>activeAsset.stock){
+      errors.qty=`Jumlah unit (${qtyNum}) melebihi stok yang tersedia (${activeAsset.stock} unit).`
+    }
+
+    if(!form.startDate){
+      errors.startDate='Tanggal mulai pinjam wajib ditentukan.'
+    }
+    if(!form.endDate){
+      errors.endDate='Tanggal rencana pengembalian wajib ditentukan.'
+    }
+
+    if(form.startDate && form.endDate){
+      const start=new Date(form.startDate)
+      const end=new Date(form.endDate)
+
+      if(end < start){
+        errors.endDate='Tanggal pengembalian tidak boleh sebelum tanggal mulai pinjam.'
+      }else{
+        const diffTime=Math.abs(end - start)
+        const diffDays=Math.ceil(diffTime / (1000 * 60 * 60 * 24))
+        if(diffDays > 7){
+          errors.endDate=`Durasi (${diffDays} hari) melebihi batas maksimal SOP Lab (7 hari).`
+        }
+      }
+    }
+
+    if(!form.purpose.trim()){
+      errors.purpose='Mohon isi uraian keperluan pengujian atau praktikum alat.'
+    }
+
+    if(Object.keys(errors).length>0){
+      setFormErrors(errors)
+      if(toast) toast('Periksa kembali data formulir peminjaman.', 'bad', 'Validasi Gagal')
+      return
+    }
+
+    setFormErrors({})
+    const newLoanId=Date.now()
+    const fullPurpose=`[${form.purposeCategory}] ${form.course ? `(${form.course}) ` : ''}${form.purpose.trim()}`
+
+    const newLoan={
+      id:newLoanId,
+      who:student.name,
+      meta:`NIM: ${student.nim} • Mahasiswa`,
+      tool:activeAsset.name,
+      qty:qtyNum,
+      code:activeAsset.code,
+      date:`${form.startDate} • 08:30 WIB`,
+      dueDate:form.endDate,
+      st:'Menunggu',
+      purpose:fullPurpose,
+      note:form.notes.trim()||'Menunggu verifikasi laboran untuk jadwal serah-terima fisik'
+    }
+
+    // Save to store
+    up('loans',currentLoans=>[newLoan,...(currentLoans||[])])
+
+    // Update asset stock
+    up('assets',allAssets=>(allAssets||[]).map(item=>{
+      if(item.code===activeAsset.code){
+        const newStock=Math.max(0,item.stock - qtyNum)
+        return {
+          ...item,
+          stock:newStock,
+          st:newStock===0?'Dipinjam':newStock<=3?'Terbatas':'Tersedia'
+        }
+      }
+      return item
+    }))
+
+    // Add notification
+    if(addNotification){
+      addNotification({
+        target:'mahasiswa',
+        who:student.name,
+        title:'Pengajuan Peminjaman Terkirim',
+        message:`Pengajuan peminjaman untuk ${activeAsset.name} (${qtyNum} Unit) telah tercatat dan sedang menunggu verifikasi Laboran.`,
+        type:'approved',
+        link:'m-peminjaman'
+      })
+    }
+
+    if(toast) toast(`Pengajuan ${activeAsset.name} (${qtyNum} unit) berhasil dikirim.`, 'ok', 'Pengajuan Terkirim')
+
+    setBorrowModal(false)
+    setActiveAsset(null)
+  }
+
+  const handleResetFilters=()=>{
+    setQ('')
+    setCat('Semua')
+    setAvailFilter('all')
+  }
+
+  return(
+    <div className="space-y-6">
+      <PageHead
+        title="KATALOG ALAT LABORATORIUM"
+        sub="Cari dan pilih peralatan praktikum, periksa ketersediaan stok fisik di rak lab, baca spesifikasi teknis, dan ajukan peminjaman secara mandiri."
+      />
+
+      {/* Search & Filter Controls */}
+      <div className="space-y-4 bg-white p-5 rounded-card border border-line/70">
+        <div className="flex flex-col lg:flex-row gap-4 items-stretch lg:items-center justify-between">
+          <SearchBox
+            value={q}
+            onChange={setQ}
+            ph="Cari nama alat, kode aset (misal: ELK-OSC-001), atau rak..."
+          />
+
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs font-bold text-plum-500 flex items-center gap-1">
+              <Filter size={13}/> Status:
+            </span>
+            <div className="flex gap-1.5 flex-wrap">
+              {availabilityFilters.map(([k,label])=>(
+                <button
+                  key={k}
+                  onClick={()=>setAvailFilter(k)}
+                  className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition-all duration-150 ease-out cursor-pointer active:scale-[0.98] select-none ${
+                    availFilter===k
+                      ?'bg-plum-800 text-white shadow-xs hover:bg-plum-900 hover:text-white border border-transparent'
+                      :'bg-white text-plum-800 border border-line/80 hover:bg-panel hover:text-plum-900 hover:border-plum-400/60'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        {/* Category Tabs */}
+        <div className="pt-3 border-t border-line/50 flex items-center gap-2 flex-wrap">
+          <span className="text-xs font-bold text-plum-500">Kategori:</span>
+          <Tabs
+            value={cat}
+            onChange={setCat}
+            items={cats.map(c=>[c,c==='Semua'?`Semua Kategori (${(s.assets||[]).length})`:c])}
+          />
+        </div>
+      </div>
+
+      {/* Grid Cards */}
+      <div className="grid sm:grid-cols-2 xl:grid-cols-3 gap-6">
+        {list.map(a=>{
+          const isAvailable=a.st==='Tersedia'||a.st==='Terbatas'
+          return(
+            <Card
+              key={a.code}
+              onClick={()=>openDrawer(a)}
+              className="group overflow-hidden bg-white hover:border-plum-400/50 hover:-translate-y-0.5 hover:shadow-md transition-all cursor-pointer flex flex-col h-full"
+            >
+              <div className="flex-1 flex flex-col">
+                {/* Image Banner without any captions */}
+                <div className="relative aspect-[16/10] bg-panel overflow-hidden shrink-0">
+                  <SafeImage
+                    src={a.img||`/img/${a.code}.jpg`}
+                    alt={a.name}
+                    className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-300"
+                  />
+                  <div className="absolute inset-0 bg-gradient-to-t from-plum-950/40 via-transparent to-transparent opacity-60"/>
+                  <span className="absolute left-3 top-3">
+                    <Badge className="bg-white/95 text-plum-900 border-white/60 shadow-xs">
+                      {a.cat}
+                    </Badge>
+                  </span>
+                  <span className="absolute right-3 top-3">
+                    <Badge t={toneMap[a.st]}>
+                      {a.st==='Perbaikan'
+                        ?'Dalam Servis'
+                        :a.st==='Dipinjam'
+                        ?'Stok Habis'
+                        :`${a.stock} Tersedia`}
+                    </Badge>
+                  </span>
+                </div>
+
+                {/* Card Content */}
+                <div className="p-5 flex-1 flex flex-col">
+                  <div className="flex items-center justify-between text-[11px] mb-2">
+                    <span className="font-mono font-bold text-plum-700 bg-panel px-2.5 py-0.5 rounded-md border border-line/40 tabular-nums">
+                      {a.code}
+                    </span>
+                    <span className="font-semibold text-plum-600">
+                      Kondisi: <span className="text-plum-900 font-bold">{a.cond}</span>
+                    </span>
+                  </div>
+
+                  <h3 className="font-extrabold text-[0.9375rem] text-plum-900 leading-snug group-hover:text-plum-700 transition line-clamp-2">
+                    {a.name}
+                  </h3>
+
+                  <p className="flex items-center gap-1.5 text-xs font-medium text-plum-500 mt-2">
+                    <MapPin size={13} className="shrink-0 text-plum-400"/>
+                    <span className="truncate">{a.loc}</span>
+                  </p>
+
+                  {a.spec&&(
+                    <div className="mt-3 bg-canvas p-2.5 rounded-xl border border-line/50">
+                      <p className="text-xs text-plum-600 line-clamp-2 leading-relaxed">
+                        {a.spec}
+                      </p>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Card Footer Actions */}
+              <div className="p-5 pt-0 mt-auto">
+                <div className="pt-3 border-t border-line/50 flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-plum-800">
+                    {isAvailable ? `${a.stock} Unit Siap Dipinjam` : 'Tidak Dapat Dipinjam'}
+                  </span>
+                  <span className="inline-flex items-center gap-1 text-xs font-bold text-plum-700 group-hover:text-plum-900 group-hover:translate-x-0.5 transition">
+                    <span>Detail & Spesifikasi</span>
+                    <ArrowRight size={14}/>
+                  </span>
+                </div>
+              </div>
+            </Card>
+          )
+        })}
+      </div>
+
+      {list.length===0&&(
+        <EmptyState
+          title="Tidak ada peralatan yang cocok"
+          desc="Tidak ditemukan inventaris yang sesuai dengan filter atau kata kunci pencarian Anda."
+          onReset={handleResetFilters}
+          resetText="Bersihkan Semua Filter"
+        />
+      )}
+
+      <Pager text={`Menampilkan 1–${list.length} dari ${(s.assets||[]).length} aset laboratorium`}/>
+
+      {/* NON-MODAL SIDE DRAWER: Tool Details */}
+      <Drawer
+        isOpen={Boolean(activeAsset)}
+        onClose={()=>setActiveAsset(null)}
+        title={activeAsset?.name||'Detail Peralatan'}
+        subtitle={activeAsset?`${activeAsset.code} • ${activeAsset.cat}`:''}
+        badge={activeAsset&&(
+          <Badge t={toneMap[activeAsset.st]}>
+            {activeAsset.st==='Perbaikan'?'Sedang Diservis':`${activeAsset.stock} Unit Tersedia`}
+          </Badge>
+        )}
+        footer={activeAsset&&(
+          activeAsset.stock>0 && activeAsset.st!=='Perbaikan' ? (
+            <Btn
+              onClick={openBorrowModal}
+              className="w-full py-3.5 text-sm shadow-sm"
+            >
+              <Send size={16}/> Ajukan Peminjaman
+            </Btn>
+          ):(
+            <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-center">
+              <p className="text-xs font-bold text-amber-900">
+                {activeAsset.st==='Perbaikan'
+                  ?'Alat sedang dalam perbaikan dan kalibrasi vendor.'
+                  :'Stok saat ini kosong (sedang dipinjam penuh).'}
+              </p>
+              <p className="text-[11px] text-amber-800 mt-1">
+                Silakan pilih alat sejenis di katalog atau hubungi asisten laboran.
+              </p>
+            </div>
+          )
+        )}
+      >
+        {activeAsset&&(
+          <div className="space-y-5">
+            <div className="aspect-[16/10] rounded-2xl overflow-hidden bg-panel border border-line/70">
+              <SafeImage
+                src={activeAsset.img||`/img/${activeAsset.code}.jpg`}
+                alt={activeAsset.name}
+                className="w-full h-full object-cover"
+              />
+            </div>
+
+            {/* Quick Status Bar */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 p-4 rounded-2xl bg-white border border-line/70 shadow-soft">
+              <div>
+                <p className="text-[11px] font-bold text-plum-500 uppercase tracking-wide">Lokasi Penyimpanan</p>
+                <p className="text-[0.8125rem] font-bold text-plum-900 mt-1 leading-snug">{activeAsset.loc}</p>
+              </div>
+              <div>
+                <p className="text-[11px] font-bold text-plum-500 uppercase tracking-wide">Kondisi Fisik</p>
+                <p className="text-[0.8125rem] font-bold text-emerald-700 mt-1 leading-snug">{activeAsset.cond}</p>
+              </div>
+            </div>
+
+            {/* Technical Specifications */}
+            <div className="p-4 sm:p-5 rounded-2xl bg-white border border-line/70 shadow-soft space-y-2.5">
+              <div className="flex items-center gap-2">
+                <Layers size={16} className="text-plum-600 shrink-0"/>
+                <h4 className="text-xs font-bold text-plum-900 uppercase tracking-wider">
+                  Spesifikasi Teknis
+                </h4>
+              </div>
+              <p className="text-[0.8125rem] text-plum-700 leading-relaxed">
+                {activeAsset.spec||'Spesifikasi standar laboratorium untuk kegiatan praktikum elektro dan instrumentasi.'}
+              </p>
+            </div>
+
+            {/* Accessories Checklist */}
+            <div className="p-4 sm:p-5 rounded-2xl bg-white border border-line/70 shadow-soft space-y-3">
+              <div className="flex items-center gap-2">
+                <CheckCircle size={16} className="text-plum-600 shrink-0"/>
+                <h4 className="text-xs font-bold text-plum-900 uppercase tracking-wider">
+                  Kelengkapan Aksesori Bawaan
+                </h4>
+              </div>
+              {activeAsset.accessories&&activeAsset.accessories.length>0?(
+                <ul className="space-y-2.5">
+                  {activeAsset.accessories.map((acc,i)=>(
+                    <li key={i} className="flex items-center gap-2.5 text-[0.8125rem] text-plum-800">
+                      <span className="w-4 h-4 rounded-full bg-emerald-100 text-emerald-800 grid place-items-center shrink-0">
+                        <Check size={11} className="stroke-[3]"/>
+                      </span>
+                      <span>{acc}</span>
+                    </li>
+                  ))}
+                </ul>
+              ):(
+                <p className="text-xs text-plum-500">Unit utama dan kabel daya standar.</p>
+              )}
+            </div>
+
+            {/* Rules and SOP */}
+            <div className="p-4 sm:p-5 rounded-2xl bg-panel border border-line/70 space-y-2">
+              <div className="flex items-center gap-2">
+                <Shield size={16} className="text-plum-600 shrink-0"/>
+                <h4 className="text-xs font-bold text-plum-900 uppercase tracking-wider">
+                  Ketentuan SOP Laboratorium
+                </h4>
+              </div>
+              <p className="text-[0.8125rem] text-plum-700 leading-relaxed">
+                {activeAsset.rules||'Wajib memeriksa kelengkapan saat serah-terima fisik dan menjaga kebersihan peralatan.'}
+              </p>
+            </div>
+          </div>
+        )}
+      </Drawer>
+
+      {/* FOCUSED MODAL: Formulir Pengajuan Peminjaman */}
+      {borrowModal&&activeAsset&&(
+        <Modal
+          title={`Ajukan Peminjaman: ${activeAsset.name}`}
+          onClose={()=>setBorrowModal(false)}
+          maxWidth="max-w-lg"
+        >
+          <div className="space-y-4">
+            {/* Warning if student has unpaid fines */}
+            {totalFine>0&&(
+              <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 flex items-start gap-2.5 text-xs text-amber-900">
+                <AlertTriangle size={16} className="shrink-0 text-amber-700 mt-0.5"/>
+                <div>
+                  <p className="font-bold">Perhatian Tanggungan Denda:</p>
+                  <p className="mt-0.5 text-amber-800">
+                    Anda memiliki tanggungan denda sebesar <b>Rp {totalFine.toLocaleString('id-ID')}</b>. Pengajuan tetap dapat dikirim, namun Laboran dapat meminta penyelesaian saat serah-terima fisik di loket.
+                  </p>
+                </div>
+              </div>
+            )}
+
+            {/* Selected Tool Summary Box */}
+            <div className="p-3.5 rounded-xl bg-panel border border-line/60 flex items-center justify-between text-xs">
+              <div>
+                <p className="font-extrabold text-plum-900">{activeAsset.name}</p>
+                <p className="text-plum-600 font-mono text-[11px] mt-0.5">Kode: {activeAsset.code} • {activeAsset.loc}</p>
+              </div>
+              <Badge t="ok">{activeAsset.stock} Unit Tersedia</Badge>
+            </div>
+
+            {/* Dates row with inline errors */}
+            <div className="grid sm:grid-cols-2 gap-3">
+              <Field
+                label="Tanggal Mulai Pinjam"
+                type="date"
+                value={form.startDate}
+                min={todayStr}
+                onChange={e=>{
+                  setForm({...form,startDate:e.target.value})
+                  if(formErrors.startDate) setFormErrors({...formErrors,startDate:''})
+                }}
+                error={formErrors.startDate}
+              />
+              <Field
+                label="Tanggal Rencana Kembali"
+                type="date"
+                value={form.endDate}
+                min={form.startDate||todayStr}
+                onChange={e=>{
+                  setForm({...form,endDate:e.target.value})
+                  if(formErrors.endDate) setFormErrors({...formErrors,endDate:''})
+                }}
+                error={formErrors.endDate}
+                helper="Maks. 7 hari sesuai SOP"
+              />
+            </div>
+
+            {/* Qty & Category row */}
+            <div className="grid sm:grid-cols-2 gap-3">
+              <Field
+                label="Jumlah Unit"
+                type="number"
+                min="1"
+                max={activeAsset.stock}
+                value={form.qty}
+                onChange={e=>{
+                  setForm({...form,qty:e.target.value})
+                  if(formErrors.qty) setFormErrors({...formErrors,qty:''})
+                }}
+                error={formErrors.qty}
+                helper={`Tersedia ${activeAsset.stock} unit`}
+              />
+
+              <label className="block text-xs font-bold text-plum-700">
+                Kategori Keperluan
+                <select
+                  value={form.purposeCategory}
+                  onChange={e=>setForm({...form,purposeCategory:e.target.value})}
+                  className="mt-1 w-full rounded-xl border border-line bg-white px-3.5 py-2 text-sm font-medium outline-none text-plum-900 focus:border-plum-600 transition"
+                >
+                  <option>Praktikum Terjadwal Modul</option>
+                  <option>Tugas Akhir / Skripsi</option>
+                  <option>Penelitian Dosen & Mahasiswa</option>
+                  <option>Proyek Mandiri / Lomba</option>
+                </select>
+              </label>
+            </div>
+
+            {/* Course / Supervisor */}
+            <Field
+              label="Mata Kuliah / Dosen Pembimbing"
+              placeholder="Contoh: Praktikum IoT / Dr. Ir. H. Rahmat, M.T."
+              value={form.course}
+              onChange={e=>setForm({...form,course:e.target.value})}
+            />
+
+            {/* Purpose description with inline error */}
+            <label className="block text-xs font-bold text-plum-700">
+              Rincian Keperluan Pengujian / Praktikum <span className="text-rose-500">*</span>
+              <textarea
+                rows="2"
+                value={form.purpose}
+                onChange={e=>{
+                  setForm({...form,purpose:e.target.value})
+                  if(formErrors.purpose) setFormErrors({...formErrors,purpose:''})
+                }}
+                placeholder="Jelaskan kebutuhan pengujian modul, topik penelitian, atau tujuan praktikum..."
+                className={`mt-1 w-full rounded-xl border p-3 text-sm font-medium outline-none transition-all duration-150 placeholder:text-plum-400 ${formErrors.purpose?'border-rose-500 bg-rose-50/40 focus:border-rose-600 animate-shake':'border-line bg-white focus:border-plum-600 text-plum-900'}`}
+              />
+              {formErrors.purpose&&(
+                <p className="text-[11px] font-semibold text-rose-600 mt-1 animate-shake">{formErrors.purpose}</p>
+              )}
+            </label>
+
+            {/* Optional Notes */}
+            <label className="block text-xs font-bold text-plum-700">
+              Catatan Tambahan untuk Laboran (Opsional)
+              <input
+                type="text"
+                value={form.notes}
+                onChange={e=>setForm({...form,notes:e.target.value})}
+                placeholder="Contoh: Memerlukan kabel jumper tambahan male-female"
+                className="mt-1 w-full rounded-xl border border-line bg-white px-3.5 py-2 text-sm font-medium outline-none text-plum-900 focus:border-plum-600 transition placeholder:text-plum-400"
+              />
+            </label>
+
+            <div className="flex gap-3 pt-3 border-t border-line/50">
+              <Btn v="ghost" className="flex-1" onClick={()=>setBorrowModal(false)}>
+                Batal
+              </Btn>
+              <Btn className="flex-1" onClick={submitLoan}>
+                Kirim Pengajuan
+              </Btn>
+            </div>
+          </div>
+        </Modal>
+      )}
+    </div>
+  )
+}
